@@ -1,0 +1,70 @@
+// use prisma-8
+// Contract inferred from the live database schema. Edit as needed, then run `prisma contract emit`.
+
+model Analyses {
+  id                      Uuid                    @id(map: "analyses_pkey") @default(sql`gen_random_uuid()`)
+  sampleName              String?                 @map("sample_name")
+  seedToSaleNumber        String?                 @map("seed_to_sale_number")
+  sampleMatrix            String?                 @map("sample_matrix")
+  testDate                DateTime(precision: 6)? @map("test_date")
+  overallPass             Boolean?                @map("overall_pass")
+  inputTokens             BigInt?                 @map("input_tokens")
+  outputTokens            BigInt?                 @map("output_tokens")
+  createdAt               DateTime(precision: 6)? @default(now()) @map("created_at")
+  laboratoryName          String?                 @map("laboratory_name")
+  laboratoryAddress       String?                 @map("laboratory_address")
+  laboratoryPhone         String?                 @map("laboratory_phone")
+  laboratoryCertification String?                 @map("laboratory_certification")
+  cannabinoids            Cannabinoids[]
+  terpenes                Terpenes[]
+  testSummaries           TestSummaries[]
+
+  @@map("analyses")
+}
+
+model Cannabinoids {
+  id         Uuid      @id(map: "cannabinoids_pkey") @default(sql`gen_random_uuid()`)
+  name       String?
+  value      Decimal?
+  unit       String?
+  analysisId Uuid?     @map("analysis_id")
+  analysis   Analyses? @relation(fields: [analysisId], references: [id], onDelete: Cascade, map: "cannabinoids_analysis_id_fkey", index: false)
+
+  @@map("cannabinoids")
+}
+
+model SchemaMigrations {
+  version BigInt  @id(map: "schema_migrations_pkey")
+  dirty   Boolean
+
+  @@map("schema_migrations")
+}
+
+model Terpenes {
+  id         Uuid      @id(map: "terpenes_pkey") @default(sql`gen_random_uuid()`)
+  name       String?
+  value      Decimal?
+  unit       String?
+  analysisId Uuid?     @map("analysis_id")
+  analysis   Analyses? @relation(fields: [analysisId], references: [id], onDelete: Cascade, map: "terpenes_analysis_id_fkey", index: false)
+
+  @@map("terpenes")
+}
+
+model TestSummaries {
+  id         Uuid      @id(map: "test_summaries_pkey") @default(sql`gen_random_uuid()`)
+  name       String?
+  status     String?
+  analysisId Uuid?     @map("analysis_id")
+  analysis   Analyses? @relation(fields: [analysisId], references: [id], onDelete: Cascade, map: "test_summaries_analysis_id_fkey", index: false)
+
+  @@map("test_summaries")
+}
+
+model Users {
+  id           Uuid   @id(map: "users_pkey") @default(sql`gen_random_uuid()`)
+  username     String @unique(map: "users_username_key")
+  passwordHash String @map("password_hash")
+
+  @@map("users")
+}
