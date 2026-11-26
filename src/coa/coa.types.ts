@@ -1,23 +1,17 @@
 export interface Laboratory {
-  name: string;
-  address: string;
-  phone: string;
-  certification: string;
+  name: string | null;
+  address: string | null;
+  phone: string | null;
+  certification: string | null;
 }
 
-export interface Cannabinoid {
-  name: string;
-  value: number;
-  unit: '%';
-}
-
-export interface Terpene {
+export interface AnalyteInput {
   name: string;
   value: number;
   unit: '%';
 }
 
-export interface TestSummary {
+export interface TestSummaryInput {
   name:
     | 'Microbials'
     | 'Pesticides'
@@ -30,24 +24,48 @@ export interface TestSummary {
   status: 'Pass' | 'Fail' | 'Not Tested' | 'Not Applicable';
 }
 
-export interface Analysis {
+export interface AnalyteResponse {
+  name: string | null;
+  // Preserve database decimal precision instead of converting to a JS number.
+  value: string | null;
+  unit: string | null;
+}
+
+export interface TestSummaryResponse {
+  name: string | null;
+  status: string | null;
+}
+
+export interface AnalysisInput {
   laboratory: Laboratory;
-  sample_name: string;
-  seed_to_sale_number: string;
-  sample_matrix: string;
-  test_date: string;
-  overall_pass: boolean;
-  cannabinoids: Cannabinoid[];
-  terpenes: Terpene[];
-  summary: TestSummary[];
+  sampleName: string | null;
+  seedToSaleNumber: string | null;
+  sampleMatrix: string | null;
+  testDate: string | null;
+  overallPass: boolean | null;
+  cannabinoids: AnalyteInput[];
+  terpenes: AnalyteInput[];
+  summary: TestSummaryInput[];
+}
+
+export interface AnalysisResponse {
+  laboratory: Laboratory;
+  sampleName: string | null;
+  seedToSaleNumber: string | null;
+  sampleMatrix: string | null;
+  testDate: string | null;
+  overallPass: boolean | null;
+  cannabinoids: AnalyteResponse[];
+  terpenes: AnalyteResponse[];
+  summary: TestSummaryResponse[];
 }
 
 export interface AnalysisSummary {
   id: string;
-  sample_name: string;
-  seed_to_sale_number: string;
-  test_date: string;
-  overall_pass: boolean;
+  sampleName: string | null;
+  seedToSaleNumber: string | null;
+  testDate: string | null;
+  overallPass: boolean | null;
 }
 
 export interface Usage {

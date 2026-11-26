@@ -9,10 +9,15 @@ import {
   it,
 } from 'vitest';
 import { CoaService } from '../src/coa/coa.service.js';
-import type { Analysis, TestSummary, Usage } from '../src/coa/coa.types.js';
+import type {
+  AnalysisInput,
+  TestSummaryInput,
+  Usage,
+} from '../src/coa/coa.types.js';
 import { db } from '../src/prisma/db.js';
+import { NotFoundException } from '@nestjs/common';
 
-function createAnalysis(): Analysis {
+function createAnalysis(): AnalysisInput {
   return {
     laboratory: {
       name: 'Integration Test Laboratory',
@@ -20,11 +25,11 @@ function createAnalysis(): Analysis {
       phone: '555-0100',
       certification: 'TEST-CERT-001',
     },
-    sample_name: 'Integration test flower',
-    seed_to_sale_number: `integration_${randomUUID()}`,
-    sample_matrix: 'Flower',
-    test_date: '2026-01-01T12:00:00.000Z',
-    overall_pass: true,
+    sampleName: 'Integration test flower',
+    seedToSaleNumber: `integration_${randomUUID()}`,
+    sampleMatrix: 'Flower',
+    testDate: '2026-01-01T12:00:00.000Z',
+    overallPass: true,
     cannabinoids: [
       { name: 'THCA', value: 23.75, unit: '%' },
       { name: 'CBD', value: 0, unit: '%' },
@@ -65,7 +70,7 @@ describe('CoaService intragtion', () => {
     costUSD: 0.01,
   };
 
-  let analysis: Analysis;
+  let analysis: AnalysisInput;
 
   beforeEach(() => {
     analysis = createAnalysis();
@@ -73,7 +78,7 @@ describe('CoaService intragtion', () => {
 
   afterEach(async () => {
     await db.orm.public.Analyses.where({
-      seedToSaleNumber: analysis.seed_to_sale_number,
+      seedToSaleNumber: analysis.seedToSaleNumber,
     }).deleteAndCount();
   });
 
@@ -88,9 +93,11 @@ describe('CoaService intragtion', () => {
 
     expect(stored).toMatchObject({
       id,
-      sampleName: analysis.sample_name,
-      seedToSaleNumber: analysis.seed_to_sale_number,
-      testDate: new Date(analysis.test_date),
+      sampleName: analysis.sampleName,
+      seedToSaleNumber: analysis.seedToSaleNumber,
+      sampleMatrix: analysis.sampleMatrix,
+      testDate: analysis.testDate === null ? null : new Date(analysis.testDate),
+      overallPass: analysis.overallPass,
       inputTokens: BigInt(usage.inputTokens),
       outputTokens: BigInt(usage.outputTokens),
     });
@@ -138,6 +145,70 @@ describe('CoaService intragtion', () => {
     expect(summaries).toEqual(expect.arrayContaining(analysis.summary));
   });
 
+  it('round-trips a stored analysis through getAllCOAAnalyses', async () => {
+    analysis.testDate = '2026-01-02T07:00:00-05:00';
+    analysis.overallPass = false;
+
+    const id = await service.storeCOAAnalysis(analysis, usage);
+
+    // Include existing test data without assuming this record is on page one.
+    const { count } = await db.orm.public.Analyses.aggregate((a) => ({
+      count: a.count(),
+    }));
+    const summaries = await service.getAllCOAAnalyses(count, 0);
+
+    expect(summaries.filter((summary) => summary.id === id)).toEqual([
+      {
+        id,
+        sampleName: analysis.sampleName,
+        seedToSaleNumber: analysis.seedToSaleNumber,
+        testDate: '2026-01-02T12:00:00.000Z',
+        overallPass: false,
+      },
+    ]);
+  });
+
+  it('round-trips a stored analysis through getCOAAnalysis', async () => {
+    analysis.testDate = '2026-01-02T07:00:00-05:00';
+    analysis.overallPass = false;
+
+    const id = await service.storeCOAAnalysis(analysis, usage);
+    const detail = await service.getCOAAnalysis(id);
+
+    expect(detail).toMatchObject({
+      laboratory: analysis.laboratory,
+      sampleName: analysis.sampleName,
+      seedToSaleNumber: analysis.seedToSaleNumber,
+      sampleMatrix: analysis.sampleMatrix,
+      testDate: '2026-01-02T12:00:00.000Z',
+      overallPass: false,
+    });
+
+    // Relation order is unspecified; verify every record and the exact counts.
+    expect(detail.cannabinoids).toEqual(
+      expect.arrayContaining(
+        analysis.cannabinoids.map((item) => ({
+          ...item,
+          value: String(item.value),
+        })),
+      ),
+    );
+    expect(detail.cannabinoids).toHaveLength(analysis.cannabinoids.length);
+    expect(detail.terpenes).toEqual(
+      expect.arrayContaining(
+        analysis.terpenes.map((item) => ({
+          ...item,
+          value: String(item.value),
+        })),
+      ),
+    );
+    expect(detail.terpenes).toHaveLength(analysis.terpenes.length);
+    expect(detail.summary).toEqual(expect.arrayContaining(analysis.summary));
+    expect(detail.summary).toHaveLength(analysis.summary.length);
+
+    expect(() => JSON.stringify(detail)).not.toThrow();
+  });
+
   it('rolls back all writes when a terpene insert fails', async () => {
     const before = await rowCounts();
 
@@ -152,10 +223,109 @@ describe('CoaService intragtion', () => {
     const before = await rowCounts();
 
     // Deliberately bypass the status type to trigger a PostgreSQL text error.
-    analysis.summary[7]!.status = 'Pass\u0000' as TestSummary['status'];
+    analysis.summary[7]!.status = 'Pass\u0000' as TestSummaryInput['status'];
 
     await expect(service.storeCOAAnalysis(analysis, usage)).rejects.toThrow();
 
     expect(await rowCounts()).toEqual(before);
+  });
+
+  it('round-trips a stored analysis through updateCOAAnalysis', async () => {
+    const id = await service.storeCOAAnalysis(analysis, usage);
+
+    analysis.terpenes[0] = { name: 'updated terp', value: 1, unit: '%' };
+
+    const updated = await service.updateCOAAnalysis(id, analysis);
+    const detail = await service.getCOAAnalysis(updated);
+
+    expect(detail.terpenes).toEqual(
+      expect.arrayContaining([
+        {
+          name: 'updated terp',
+          value: '1',
+          unit: '%',
+        },
+      ]),
+    );
+  });
+
+  it('throws NotFoundException when the analysis does not exist', async () => {
+    await expect(
+      service.updateCOAAnalysis(randomUUID(), analysis),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('rolls back an update when a terpene insert fails', async () => {
+    const id = await service.storeCOAAnalysis(analysis, usage);
+    const before = await service.getCOAAnalysis(id);
+
+    analysis.sampleName = 'Should be invalid';
+    analysis.cannabinoids[0]!.value = 99;
+    analysis.terpenes[1]!.name = 'Invalid\u0000terpene';
+
+    await expect(service.updateCOAAnalysis(id, analysis)).rejects.toThrow();
+
+    const after = await service.getCOAAnalysis(id);
+
+    expect(after.sampleName).toBe(before.sampleName);
+    expect(after.cannabinoids).toEqual(
+      expect.arrayContaining(before.cannabinoids),
+    );
+
+    expect(after.cannabinoids).toHaveLength(before.cannabinoids.length);
+
+    expect(after.terpenes).toEqual(expect.arrayContaining(before.terpenes));
+    expect(after.terpenes).toHaveLength(before.terpenes.length);
+  });
+
+  it('deletes a stored analysis and its related children', async () => {
+    const id = await service.storeCOAAnalysis(analysis, usage);
+
+    await expect(service.deleteCOAAnalysis(id)).resolves.toBe(id);
+
+    const children = await Promise.all([
+      db.orm.public.Cannabinoids.where({ analysisId: id }).all(),
+      db.orm.public.Terpenes.where({ analysisId: id }).all(),
+      db.orm.public.TestSummaries.where({ analysisId: id }).all(),
+    ]);
+
+    for (const rows of children) {
+      expect(rows).toHaveLength(0);
+    }
+    await expect(service.getCOAAnalysis(id)).rejects.toThrow(NotFoundException);
+  });
+
+  it('deletes analysis without affecting others', async () => {
+    const id = await service.storeCOAAnalysis(analysis, usage);
+
+    const second = createAnalysis();
+    second.sampleName = 'second analysis';
+    const secondId = await service.storeCOAAnalysis(second, usage);
+
+    try {
+      const before = await service.getCOAAnalysis(secondId);
+
+      await expect(service.deleteCOAAnalysis(id)).resolves.toBe(id);
+      await expect(service.getCOAAnalysis(id)).rejects.toThrow(
+        NotFoundException,
+      );
+
+      const after = await service.getCOAAnalysis(secondId);
+
+      expect(after).toEqual({
+        ...before,
+        cannabinoids: expect.arrayContaining(before.cannabinoids),
+        terpenes: expect.arrayContaining(before.terpenes),
+        summary: expect.arrayContaining(before.summary),
+      });
+
+      for (const key of ['cannabinoids', 'terpenes', 'summary'] as const) {
+        expect(after[key]).toHaveLength(before[key].length);
+      }
+    } finally {
+      await db.orm.public.Analyses.where({
+        id: secondId,
+      }).deleteAndCount();
+    }
   });
 });
