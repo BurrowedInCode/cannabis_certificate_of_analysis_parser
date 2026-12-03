@@ -4,6 +4,7 @@ import { UserController } from './users/user.controller.js';
 import { UserService } from './users/user.service.js';
 import { CoaController } from './coa/coa.controller.js';
 import { CoaService } from './coa/coa.service.js';
+import { CoaAnalyzerService } from './coa/coa-analyzer.service.js';
 
 @Module({
   controllers: [UserController, CoaController],
@@ -14,6 +15,7 @@ import { CoaService } from './coa/coa.service.js';
       useFactory: () => new PasswordHasher(),
     },
     CoaService,
+    CoaAnalyzerService,
   ],
 })
 export class AppModule {}

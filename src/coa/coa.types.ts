@@ -26,7 +26,6 @@ export interface TestSummaryInput {
 
 export interface AnalyteResponse {
   name: string | null;
-  // Preserve database decimal precision instead of converting to a JS number.
   value: string | null;
   unit: string | null;
 }
@@ -72,4 +71,8 @@ export interface Usage {
   inputTokens: number;
   outputTokens: number;
   costUSD: number;
+}
+export interface AnalysisResult {
+  filename: string;
+  error: Error;
 }
